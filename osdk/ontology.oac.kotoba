@@ -1,0 +1,122 @@
+; Pure Kotoba S-form Companion Ontology for cloud-itonami/app-itonami-cloud-itonami-isic-0141
+; Conforms to kotoba/oac/v1 S-form (zero EDN reader tags, Data != Authority).
+; Primary executable OSDK SSOT: osdk/ontology.mts + osdk/runtime.mts
+
+(ontology cloud.itonami.cattleraisingoperations.ontology
+  (:version 1)
+  (:schema-version "kotoba/oac/v1")
+  (:status :active-companion)
+  (:as-of "2026-12-15")
+  (:authority "cloud-itonami/app-itonami-cloud-itonami-isic-0141")
+  (:iri-base "https://itonami.cloud/ns/cattle-raising-operations#")
+
+  (class :cattle-raising-operations/HerdRecord
+    (:extends [:kotoba/Resource])
+    (:implements [:cattle-raising-operations/DomainGovernedArtifact])
+    (:primary-key :cattle-raising-operations/entityId)
+    (:required [:cattle-raising-operations/entityId :cattle-raising-operations/herdName :cattle-raising-operations/headCount :cattle-raising-operations/welfareScore :cattle-raising-operations/lastUpdated])
+    (:invariant "welfareScore must be between 0.0 and 100.0; any value below 60.0 requires immediate governor review.")
+    (:meaning "Enforces that welfare scores remain within acceptable bounds and triggers escalation when thresholds are breached."))
+
+  (class :cattle-raising-operations/VeterinaryAppointment
+    (:extends [:kotoba/Resource])
+    (:implements [:cattle-raising-operations/DomainGovernedArtifact])
+    (:primary-key :cattle-raising-operations/entityId)
+    (:required [:cattle-raising-operations/entityId :cattle-raising-operations/appointmentDate :cattle-raising-operations/procedureType :cattle-raising-operations/completed :cattle-raising-operations/costEstimate])
+    (:invariant "Every OperationPhase transition must be preceded by a GovernorDecision with outcome 'commit' or 'hold'.")
+    (:meaning "Ensures no operation phase advances without a corresponding governor decision."))
+
+  (class :cattle-raising-operations/SupplyOrder
+    (:extends [:kotoba/Resource])
+    (:implements [:cattle-raising-operations/DomainGovernedArtifact])
+    (:primary-key :cattle-raising-operations/entityId)
+    (:required [:cattle-raising-operations/entityId :cattle-raising-operations/itemDescription :cattle-raising-operations/quantity :cattle-raising-operations/unitPrice :cattle-raising-operations/orderedAt])
+    (:invariant "If unitPrice * quantity exceeds 10000.0, the SupplyOrder must be linked to a GovernorDecision before fulfillment.")
+    (:meaning "Validates that supply orders do not exceed cost thresholds without governor approval."))
+
+  (class :cattle-raising-operations/GovernorDecision
+    (:extends [:kotoba/Resource])
+    (:implements [:cattle-raising-operations/DomainGovernedArtifact])
+    (:primary-key :cattle-raising-operations/entityId)
+    (:required [:cattle-raising-operations/entityId :cattle-raising-operations/decisionOutcome :cattle-raising-operations/rationale :cattle-raising-operations/decidedAt :cattle-raising-operations/requiresHumanReview])
+    (:invariant "HerdRecord can only be created or updated when the linked FacilityRegistration has active = true.")
+    (:meaning "Prevents herd operations from being logged against inactive facilities."))
+
+  (class :cattle-raising-operations/OperationPhase
+    (:extends [:kotoba/Resource])
+    (:implements [:cattle-raising-operations/DomainGovernedArtifact])
+    (:primary-key :cattle-raising-operations/entityId)
+    (:required [:cattle-raising-operations/entityId :cattle-raising-operations/phaseName :cattle-raising-operations/startedAt :cattle-raising-operations/completedAt :cattle-raising-operations/isActive])
+    (:invariant "Phases must follow the sequence: advise -> govern -> phase-gate -> (commit | escalate | hold); no phase may be active before its predecessor")
+    (:meaning "Enforces the correct ordering of phases in the advise-govern-phase-gate-commit lifecycle."))
+
+  (class :cattle-raising-operations/FacilityRegistration
+    (:extends [:kotoba/Resource])
+    (:implements [:cattle-raising-operations/DomainGovernedArtifact])
+    (:primary-key :cattle-raising-operations/entityId)
+    (:required [:cattle-raising-operations/entityId :cattle-raising-operations/facilityName :cattle-raising-operations/location :cattle-raising-operations/registeredAt :cattle-raising-operations/active])
+    (:invariant "Data != Authority; requires VALIDATE_ONLY before execution.")
+    (:meaning "Registration record for a ranch or cattle-raising facility under ISIC 0141."))
+
+  (relation :cattle-raising-operations/herdHasVeterinaryAppointment
+    (:from :cattle-raising-operations/HerdRecord)
+    (:to :cattle-raising-operations/VeterinaryAppointment)
+    (:foreign-key :cattle-raising-operations/entityId))
+
+  (relation :cattle-raising-operations/herdRequiresSupply
+    (:from :cattle-raising-operations/HerdRecord)
+    (:to :cattle-raising-operations/SupplyOrder)
+    (:foreign-key :cattle-raising-operations/entityId))
+
+  (relation :cattle-raising-operations/governorDecisionGatesPhase
+    (:from :cattle-raising-operations/GovernorDecision)
+    (:to :cattle-raising-operations/OperationPhase)
+    (:foreign-key :cattle-raising-operations/entityId))
+
+  (relation :cattle-raising-operations/facilityHostsHerd
+    (:from :cattle-raising-operations/FacilityRegistration)
+    (:to :cattle-raising-operations/HerdRecord)
+    (:foreign-key :cattle-raising-operations/entityId))
+
+  (relation :cattle-raising-operations/phaseTriggersDecision
+    (:from :cattle-raising-operations/OperationPhase)
+    (:to :cattle-raising-operations/GovernorDecision)
+    (:foreign-key :cattle-raising-operations/entityId))
+
+  (action :cattle-raising-operations/log-herd-update
+    (:target :cattle-raising-operations/HerdRecord)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Record a new headcount or welfare score update for a herd."))
+
+  (action :cattle-raising-operations/schedule-vet-visit
+    (:target :cattle-raising-operations/VeterinaryAppointment)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Create a new veterinary appointment linked to a herd."))
+
+  (action :cattle-raising-operations/place-supply-order
+    (:target :cattle-raising-operations/SupplyOrder)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Initiate a procurement order for feed, medicine, or equipment."))
+
+  (action :cattle-raising-operations/submit-governor-decision
+    (:target :cattle-raising-operations/GovernorDecision)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Record the outcome of the RanchingOperationsGovernor gate for an operation."))
+
+  (action :cattle-raising-operations/advance-operation-phase
+    (:target :cattle-raising-operations/OperationPhase)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Transition an operation to the next phase in the lifecycle."))
+
+  (action :cattle-raising-operations/register-facility
+    (:target :cattle-raising-operations/FacilityRegistration)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Register a new ranch or cattle-raising facility under ISIC 0141."))
+
+)
